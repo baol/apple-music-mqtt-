@@ -1,0 +1,26 @@
+[package]
+name = "apple-music-mqtt"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Apple Music for Home Assistant over MQTT, using the web player in headless Chrome"
+license = "MIT"
+repository = "https://github.com/baol/apple-music-mqtt-"
+readme = "README.md"
+keywords = ["apple-music", "home-assistant", "mqtt"]
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+futures-util = "0.3.34"
+# Plain MQTT and loopback HTTP only, so no TLS stack (default features) needed.
+rumqttc = { version = "0.25.1", default-features = false }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "process"] }
+tokio-tungstenite = "0.30.0"
+toml = "1.2.3"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+ureq = { version = "3.6.0", default-features = false, features = ["json"] }

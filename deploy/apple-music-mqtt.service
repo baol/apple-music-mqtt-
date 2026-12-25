@@ -1,0 +1,20 @@
+# systemd *user* unit: runs in your user session so Chrome's audio reaches PipeWire or
+# PulseAudio. Installed by ./install.sh, which overwrites the installed copy on update; put
+# local changes in a drop-in (systemctl --user edit apple-music-mqtt).
+[Unit]
+Description=Apple Music (headless Chrome) for Home Assistant over MQTT
+Documentation=https://github.com/baol/apple-music-mqtt-
+After=pipewire.service pipewire-pulse.service pulseaudio.service
+
+[Service]
+ExecStart=%h/.local/bin/apple-music-mqtt --config %h/.config/apple-music-mqtt/config.toml
+Environment=RUST_LOG=apple_music_mqtt=info
+# SIGTERM goes to the service only; it closes Chrome cleanly (keeps the Apple sign-in
+# intact) before exiting. Anything left after that is killed.
+KillMode=mixed
+TimeoutStopSec=20
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

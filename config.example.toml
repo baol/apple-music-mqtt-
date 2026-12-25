@@ -1,0 +1,31 @@
+# apple-music-mqtt configuration. Every key is optional; these are the defaults.
+# Read from ~/.config/apple-music-mqtt/config.toml, or --config FILE / APPLE_MUSIC_MQTT_CONFIG.
+
+[mqtt]
+host = "localhost"
+port = 1883                          # plain MQTT; TLS is not supported
+# username = "music"
+# password = "secret"
+client_id = "apple-music-mqtt"
+discovery_prefix = "homeassistant"   # must match HA's MQTT discovery prefix
+base_topic = "apple-music-mqtt"      # state/command topics: apple-music-mqtt/<device_id>/...
+device_id = "apple_music"            # HA unique_id prefix; entity ids follow device_name
+device_name = "Apple Music"          # -> sensor.apple_music_now_playing, ...
+# Optional: a retained topic shared by several MQTT players on the same speakers, e.g.
+# "home-audio/owner". Whoever starts playing publishes its device_id there; when another id
+# shows up, this player pauses. "" disables it.
+audio_owner_topic = ""
+
+[chrome]
+binary = ""                          # "" finds Google Chrome; it must include Widevine
+profile = "~/.local/share/apple-music-mqtt/chrome"   # holds the Apple Music sign-in
+debug_port = 9223                    # DevTools, 127.0.0.1 only
+storefront = "us"                    # your country: music.apple.com/<storefront>/
+headless = true
+extra_args = []
+
+[library]
+refresh_mins = 30          # re-read playlists and albums (also at sign-in / Refresh button)
+albums_limit = 1000        # at most this many (newest) albums; the wall shows them Artist/Year
+albums_select_limit = 50   # of those, how many go into the Album dropdown
+initial_volume = 100       # Apple Music player volume at startup, 0..100
