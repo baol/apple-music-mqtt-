@@ -82,6 +82,32 @@
   const albumSort = (x) => [fold(x.attributes?.artistName).replace(/^the\s+/, ''),
                             x.attributes?.releaseDate ?? '', fold(x.attributes?.name)].join('\u0000');
 
+  // Apple can leave a library album without artist, artwork and catalog album while its
+  // songs have them (seen on albums with a single song added). Take them from the first song.
+  async function fillAlbum(x) {
+    try {
+      const r = await mk().api.music(`/v1/me/library/albums/${x.id}/tracks`, { limit: 1 });
+      const t = r.data?.data?.[0]?.attributes;
+      if (!t) return x;
+      const a = x.attributes ?? {};
+      return { ...x, attributes: { ...a, artistName: a.artistName || t.artistName,
+                                   artwork: a.artwork?.url ? a.artwork : t.artwork,
+                                   releaseDate: a.releaseDate || t.releaseDate } };
+    } catch (_) {
+      return x;
+    }
+  }
+
+  // Fill the incomplete albums, a few requests at a time.
+  async function fillAlbums(albums) {
+    const out = [...albums];
+    const todo = out.flatMap((x, i) => x.attributes?.artistName && x.attributes?.artwork?.url ? [] : [i]);
+    for (let n = 0; n < todo.length; n += 5) {
+      await Promise.all(todo.slice(n, n + 5).map(async (i) => { out[i] = await fillAlbum(out[i]); }));
+    }
+    return out;
+  }
+
   // Catalog id of a library album, or null (uploads, not in this storefront).
   async function catalogAlbum(id) {
     try {
@@ -103,7 +129,7 @@
     },
     async albums(limit = 300) {
       // Newest first (the Album dropdown takes the first N); `sort` orders the wall.
-      return (await all('/v1/me/library/albums', { sort: '-dateAdded' }, limit))
+      return (await fillAlbums(await all('/v1/me/library/albums', { sort: '-dateAdded' }, limit)))
         .map(x => ({ ...item('album', x), sort: albumSort(x) }));
     },
     // Best catalog match: the API's "top results", restricted to playable kinds.
