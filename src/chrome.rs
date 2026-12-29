@@ -77,6 +77,8 @@ pub enum BridgeEvent {
     Ready(PlayerState),
     State(PlayerState),
     Error(String),
+    /// Worth logging, not an error.
+    Notice(String),
     /// Chrome or the page went away; the supervisor is restarting it.
     Disconnected,
 }
@@ -157,6 +159,7 @@ pub fn spawn(cfg: ChromeConfig, events: UnboundedSender<BridgeEvent>) -> Player 
     };
     let shared = player.cdp.clone();
     let stopping = player.stopping.clone();
+    tokio::spawn(crate::priority::guard(cfg.profile.clone()));
     tokio::spawn(async move {
         let mut child: Option<Child> = None;
         let mut backoff = MIN_BACKOFF;
@@ -295,6 +298,7 @@ fn parse_event(payload: &str) -> Option<BridgeEvent> {
     Some(match v["type"].as_str()? {
         "ready" => BridgeEvent::Ready(state()?),
         "state" => BridgeEvent::State(state()?),
+        "notice" => BridgeEvent::Notice(v["message"].as_str().unwrap_or("").to_string()),
         "error" => BridgeEvent::Error(v["message"].as_str().unwrap_or("error").to_string()),
         _ => return None,
     })

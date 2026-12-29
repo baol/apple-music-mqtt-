@@ -256,6 +256,8 @@ See [config.example.toml](config.example.toml). Notable settings:
 | Status `offline` | Chrome isn't starting. Add `Environment=RUST_LOG=apple_music_mqtt=debug` with `systemctl --user edit apple-music-mqtt`, restart, and read the log |
 | Status `signed_out` | Sign in again (see [Install](#install-systemd-user-service)) |
 | Status `loading` for minutes | Check the network and `storefront`; Apple may have changed the page |
+| Songs stop after 30-90 s | Apple's player is in preview mode. The service detects this and reloads the page; if it lasts, the log says why |
+| Stutters when the CPU is busy | The log should show `raised Chrome's CPU weight` and `audio process is real-time`; the second needs a real-time limit (`ulimit -r`) above 0 |
 | Playing, but no sound | Check the default output (`wpctl status`) |
 
 ## Uninstall

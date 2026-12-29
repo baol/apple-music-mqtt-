@@ -288,6 +288,7 @@ impl Controller {
                 self.page("volume", vec![json!(v)]);
             }
             BridgeEvent::State(st) => self.set_state(st),
+            BridgeEvent::Notice(n) => warn!("player: {n}"),
             BridgeEvent::Error(e) => {
                 warn!("playback error: {e}");
                 self.error = Some(e);

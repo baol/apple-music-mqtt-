@@ -12,6 +12,14 @@
   const cover = (artwork, size = 300) =>
     artwork?.url ? artwork.url.replace('{w}', size).replace('{h}', size).replace('{f}', 'jpg') : null;
 
+  // Apple's pages loop silent promo videos. Nobody sees them here, and decoding and drawing
+  // them takes most of a CPU core. Music is never a muted, looping <video>.
+  const isPromo = (v) => v instanceof HTMLVideoElement && v.muted && v.loop;
+  const stopPromo = (e) => { if (isPromo(e.target)) e.target.pause(); };
+  document.addEventListener('play', stopPromo, true);
+  document.addEventListener('playing', stopPromo, true);
+  document.querySelectorAll('video').forEach(v => { if (isPromo(v)) v.pause(); });
+
   let m = null;
   const mk = () => {
     if (!m) throw new Error('MusicKit not ready');
@@ -74,6 +82,32 @@
   const albumSort = (x) => [fold(x.attributes?.artistName).replace(/^the\s+/, ''),
                             x.attributes?.releaseDate ?? '', fold(x.attributes?.name)].join('\u0000');
 
+  // Apple can leave a library album without artist, artwork and catalog album while its
+  // songs have them (seen on albums with a single song added). Take them from the first song.
+  async function fillAlbum(x) {
+    try {
+      const r = await mk().api.music(`/v1/me/library/albums/${x.id}/tracks`, { limit: 1 });
+      const t = r.data?.data?.[0]?.attributes;
+      if (!t) return x;
+      const a = x.attributes ?? {};
+      return { ...x, attributes: { ...a, artistName: a.artistName || t.artistName,
+                                   artwork: a.artwork?.url ? a.artwork : t.artwork,
+                                   releaseDate: a.releaseDate || t.releaseDate } };
+    } catch (_) {
+      return x;
+    }
+  }
+
+  // Fill the incomplete albums, a few requests at a time.
+  async function fillAlbums(albums) {
+    const out = [...albums];
+    const todo = out.flatMap((x, i) => x.attributes?.artistName && x.attributes?.artwork?.url ? [] : [i]);
+    for (let n = 0; n < todo.length; n += 5) {
+      await Promise.all(todo.slice(n, n + 5).map(async (i) => { out[i] = await fillAlbum(out[i]); }));
+    }
+    return out;
+  }
+
   // Catalog id of a library album, or null (uploads, not in this storefront).
   async function catalogAlbum(id) {
     try {
@@ -95,7 +129,7 @@
     },
     async albums(limit = 300) {
       // Newest first (the Album dropdown takes the first N); `sort` orders the wall.
-      return (await all('/v1/me/library/albums', { sort: '-dateAdded' }, limit))
+      return (await fillAlbums(await all('/v1/me/library/albums', { sort: '-dateAdded' }, limit)))
         .map(x => ({ ...item('album', x), sort: albumSort(x) }));
     },
     // Best catalog match: the API's "top results", restricted to playable kinds.
@@ -109,6 +143,7 @@
     },
     async play(kind, id) {
       if (!['song', 'album', 'playlist', 'station'].includes(kind)) throw new Error('bad kind ' + kind);
+      lastPlay = { kind, id };
       // A library album holds only the songs added to the library (adding a playlist can
       // add single songs), so play the whole catalog album; the library album is the
       // fallback for uploads and albums not available in this storefront.
@@ -134,6 +169,58 @@
     repeat(mode) { mk().repeatMode = { off: 0, one: 1, all: 2 }[mode] ?? 0; return state(); },
   };
 
+  // Preview guard. At page load Apple's player compares the page's country with the
+  // account's, and plays only previews when they differ. Just after a sign-in the account's
+  // country may not be known yet, and the check is not repeated: previews until a reload.
+  // So reload, on the account's country, and carry on with what was playing.
+  const KEY = '__ammPreviewGuard';
+  const MAX_RELOADS = 3;
+  let lastPlay = null;
+  let previewChecks = 0;
+  let previewTrack = null;
+  const saved = () => {
+    try { return JSON.parse(sessionStorage.getItem(KEY)) || {}; } catch (_) { return {}; }
+  };
+
+  async function guardPreview() {
+    if (!m.isAuthorized) { previewChecks = 0; return; }
+    if (!m.previewOnly) {
+      previewChecks = 0;
+      const { resume, at } = saved();
+      if (at) sessionStorage.removeItem(KEY);
+      if (resume) {
+        emit('notice', { message: 'full playback is back; resuming ' + resume.kind });
+        if (Date.now() - at < 120000) await window.__amm.play(resume.kind, resume.id);
+      }
+      // One track can still be a preview, e.g. when it is not in the subscription.
+      const it = m.nowPlayingItem;
+      if (it?.playbackType === 1 && it.id !== previewTrack) {
+        previewTrack = it.id;
+        emit('notice', { message: 'only a preview is available of ' + (it.attributes?.name ?? it.id) });
+      }
+      return;
+    }
+    // Twice in a row, so the page has finished its own check.
+    if (++previewChecks < 2) return;
+    const s = saved();
+    const tries = s.tries || 0;
+    if (tries >= MAX_RELOADS) {
+      if (previewChecks === 2) emit('error', { message: 'Apple plays previews only, also after reloading' });
+      return;
+    }
+    const r = await m.api.music('/v1/me/account', { meta: 'subscription' });
+    const sub = r.data?.meta?.subscription;
+    if (!sub?.active || !/^[a-z]{2}$/.test(sub.storefront || '')) {
+      if (previewChecks === 2) emit('error', { message: 'Previews only: Apple reports no active subscription' });
+      return;
+    }
+    const resume = m.isPlaying ? lastPlay : s.resume ?? null;
+    sessionStorage.setItem(KEY, JSON.stringify({ tries: tries + 1, at: Date.now(), resume }));
+    emit('notice', { message: `player is in preview mode; reloading on storefront ${sub.storefront}` });
+    const url = `/${sub.storefront}/home`;
+    if (location.pathname === url) location.reload(); else location.replace(url);
+  }
+
   function hook() {
     const E = MusicKit.Events;
     const push = () => emit('state', state());
@@ -148,6 +235,13 @@
     }
     // Position heartbeat while playing (HA extrapolates in between).
     setInterval(() => { if (m.isPlaying) push(); }, 15000);
+    let checking = false;
+    setInterval(async () => {
+      if (checking) return;
+      checking = true;
+      try { await guardPreview(); } catch (e) { console.warn('preview guard:', e); }
+      checking = false;
+    }, 3000);
   }
 
   const wait = setInterval(() => {

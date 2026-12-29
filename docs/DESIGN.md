@@ -257,6 +257,8 @@ player that last started playing:
 | Page stalls before MusicKit | 90 s watchdog | `Page.reload` |
 | Apple changes the page | bridge never reports ready, or page errors | `loading`/`error` in HA, errors in the log; fix `bridge.js` |
 | Signed out | `authorized: false` | `signed_out`; library not refreshed |
+| Preview mode | `previewOnly` while signed in with a subscription | page reloaded on the account's storefront (at most 3 times), then playback resumes |
+| CPU busy | none | `priority.rs` raises the CPU weight of Chrome's scope and makes its audio process real-time |
 | DRM/playback error | `mediaPlaybackError` | `error` + message attribute |
 | MQTT down | rumqttc errors | retry every 5 s; LWT marks HA unavailable |
 | Two players at once | owner topic (if configured) | the earlier one pauses |
