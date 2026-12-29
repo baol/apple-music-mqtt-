@@ -3,6 +3,7 @@ mod chrome;
 mod config;
 mod controller;
 mod ha;
+mod priority;
 
 use std::path::PathBuf;
 use std::time::Duration;
